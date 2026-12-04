@@ -225,15 +225,24 @@ async function showBlocked() {
 }
 
 /* ---------- الهيكل ---------- */
+const IC = (d) => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICONS = {
+  today: IC('<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-5.5h4V20"/>'),
+  clients: IC('<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="M16 5.2a3 3 0 0 1 0 5.6"/><path d="M18 14.8c1.8.7 3 2.4 3 5.2"/>'),
+  plans: IC('<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M8 3v4M16 3v4M3.5 10h17"/>'),
+  stats: IC('<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>'),
+  team: IC('<rect x="9" y="3" width="6" height="5" rx="1.2"/><rect x="3" y="16" width="6" height="5" rx="1.2"/><rect x="15" y="16" width="6" height="5" rx="1.2"/><path d="M12 8v4M6 16v-4h12v4"/>'),
+  me: IC('<circle cx="5.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18.5" cy="12" r="1.3"/>')
+};
 const TABS = () => [
-  ['today', '📝', 'اليوم'], ['clients', '👥', 'العملاء'], ['plans', '🗓️', 'الخطط'],
-  ['stats', '📊', 'إحصائيات'], ...(isMgr() ? [['team', '🧑‍💼', 'الفريق']] : []), ['me', '⚙️', 'حسابي']
+  ['today', 'الرئيسية'], ['clients', 'العملاء'], ['plans', 'الخطط'],
+  ['stats', 'إحصائيات'], ...(isMgr() ? [['team', 'الفريق']] : []), ['me', 'حسابي']
 ];
 function shell() {
   $app.innerHTML = `
     <div class="topbar"><img src="logo.svg" alt=""><h1 id="ttl">E-CRM</h1><span class="chip">${esc(S.me.full_name)}</span></div>
     <div class="page" id="view"></div>
-    <nav class="tabs">${TABS().map(([k, i, l]) => `<button data-t="${k}"><span>${i}</span>${l}</button>`).join('')}</nav>`;
+    <nav class="tabs">${TABS().map(([k, l]) => `<button data-t="${k}"><span>${ICONS[k]}</span><em>${l}</em></button>`).join('')}</nav>`;
   document.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => go(b.dataset.t));
   go(S.tab);
 }
