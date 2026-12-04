@@ -192,7 +192,7 @@ async function showBlocked() {
   const sub = S.sub || {};
   const suspended = sub.status === 'suspended';
   const owner = S.me && S.me.role === 'business_unit';
-  let plansHtml = '';
+  let plansHtml = '', reqHtml = '', openReq = null;
   if (owner) {
     const { data: plans } = await sb.from('plans').select('*').eq('active', true).order('sort');
     plansHtml = `<h3 style="margin:14px 0 6px">اختار الباقة المناسبة</h3>` + (plans || []).map((p) => `
@@ -200,8 +200,9 @@ async function showBlocked() {
         <div class="grow"><b>${esc(p.name)}</b><div class="muted">${p.months} شهر${p.max_users ? ' • حتى ' + p.max_users + ' مستخدم' : ''}</div></div>
         <div style="text-align:left"><b>${Number(p.price).toLocaleString('ar-EG')}</b> <span class="muted">ج.م</span></div>
       </div>
-      <button class="btn sm block" style="margin-top:8px" data-plan="${p.id}" ${sub.requested_plan_id === p.id ? 'disabled' : ''}>
-        ${sub.requested_plan_id === p.id ? 'تم إرسال الطلب ✔' : 'طلب هذه الباقة'}</button></div>`).join('');
+      <button class="btn sm block" style="margin-top:8px" data-plan="${p.id}">اشترك في هذه الباقة</button></div>`).join('');
+    openReq = await window.ECRM_PAY.openRequest();
+    reqHtml = await window.ECRM_PAY.statusHtml(openReq);
   }
   $app.innerHTML = `
   <div class="center"><div class="auth">
@@ -212,17 +213,15 @@ async function showBlocked() {
       ${owner ? 'اختار الباقة وبعد الدفع هيتم التفعيل. بياناتك محفوظة ومش هتتمسح.'
               : 'اتواصل مع مدير الشركة لتجديد الاشتراك. بياناتك محفوظة.'}
     </div>
+    ${reqHtml}
     ${plansHtml}
     <button class="btn sec block" id="b_re">تحديث</button>
     <button class="btn sec block" id="b_out" style="margin-top:8px">تسجيل خروج</button>
   </div></div>`;
   $('#b_out').onclick = logout;
   $('#b_re').onclick = loadMe;
-  document.querySelectorAll('[data-plan]').forEach((b) => b.onclick = () => run(b, async () => {
-    const { error } = await sb.rpc('request_plan', { p_plan: b.dataset.plan });
-    if (error) throw error;
-    toast('تم إرسال طلبك، هيتواصلوا معاك للتفعيل'); showBlocked();
-  }));
+  if (owner) window.ECRM_PAY.bindStatus(openReq, showBlocked);
+  document.querySelectorAll('[data-plan]').forEach((b) => b.onclick = () => window.ECRM_PAY.open(b.dataset.plan, showBlocked));
 }
 
 /* ---------- الهيكل ---------- */
@@ -629,16 +628,18 @@ async function userVisitsModal(p) {
 async function vMe(v) {
   const { data: sub } = await sb.rpc('my_subscription'); S.sub = sub || S.sub;
   const s = S.sub;
-  let extra = '';
+  let extra = '', openReq = null;
   if (S.me.role === 'business_unit') {
-    const [{ data: plans }, { data: pays }] = await Promise.all([
+    const [{ data: plans }, { data: pays }, req] = await Promise.all([
       sb.from('plans').select('*').eq('active', true).order('sort'),
-      sb.from('payments').select('*').order('created_at', { ascending: false }).limit(10)]);
-    extra = `<div class="card"><h3>تجديد / تغيير الباقة</h3>${(plans || []).map((p) => `
+      sb.from('payments').select('*').order('created_at', { ascending: false }).limit(10),
+      window.ECRM_PAY.openRequest()]);
+    openReq = req;
+    extra = (await window.ECRM_PAY.statusHtml(req)) + `<div class="card"><h3>تجديد / تغيير الباقة</h3>${(plans || []).map((p) => `
       <div class="item"><div class="grow"><b>${esc(p.name)}</b><div class="muted">${p.months} شهر${p.max_users ? ' • حتى ' + p.max_users + ' مستخدم' : ''}</div></div>
       <b>${Number(p.price).toLocaleString('ar-EG')} ج.م</b>
-      <button class="btn sm" data-plan="${p.id}" ${s.requested_plan_id === p.id ? 'disabled' : ''}>${s.requested_plan_id === p.id ? 'تم الطلب' : 'طلب'}</button></div>`).join('')}
-      <p class="muted">بعد طلب الباقة وسداد المبلغ بيتم التفعيل من إدارة التطبيق.</p></div>
+      <button class="btn sm" data-plan="${p.id}">اشتراك</button></div>`).join('')}
+      <p class="muted">اختار الباقة وطريقة الدفع، وبعد التحويل بتأكد عبر واتساب ويتم التفعيل.</p></div>
       ${pays && pays.length ? `<div class="card"><h3>سجل المدفوعات</h3>${pays.map((x) => `<div class="item"><div class="grow"><b>${esc(x.plan_name || '')}</b>
       <div class="muted">${fmtDate(x.created_at)} → حتى ${fmtDate(x.period_end)}</div></div><b>${Number(x.amount).toLocaleString('ar-EG')}</b></div>`).join('')}</div>` : ''}`;
   }
@@ -653,10 +654,10 @@ async function vMe(v) {
     <button class="btn sec block" id="lo">تسجيل خروج</button>
     <p class="muted" style="text-align:center;margin-top:14px">E-CRM</p>`;
   $('#lo').onclick = logout;
-  v.querySelectorAll('[data-plan]').forEach((b) => b.onclick = () => run(b, async () => {
-    const { error } = await sb.rpc('request_plan', { p_plan: b.dataset.plan }); if (error) throw error; toast('تم إرسال الطلب ✔'); vMe(v);
-  }));
+  window.ECRM_PAY.bindStatus(openReq, () => vMe(v));
+  v.querySelectorAll('[data-plan]').forEach((b) => b.onclick = () => window.ECRM_PAY.open(b.dataset.plan, () => vMe(v)));
 }
 
+window.ECRM_PAY.init({ sb, S, esc, toast, modal, closeModal, run, errMsg });
 init();
 })();
