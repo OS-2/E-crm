@@ -13,10 +13,10 @@ async function vClients(v) {
       <div class="item" data-id="${c.id}"><div class="ic">${TICON[c.type]}</div>
         <div class="grow"><b>${esc(c.name)}</b>
           <div class="muted">${[c.specialty, c.governorate, c.city, c.area].filter(Boolean).map(esc).join(' • ')}${!mine(c) ? ' • 👤 ' + esc(ownerNames[c.owner_id] || '') : ''}</div></div>
-        ${c.phone ? `<a class="btn sec sm" href="tel:${esc(c.phone)}" onclick="event.stopPropagation()">📞</a>` : ''}
+        ${c.phone ? `<a class="btn sec sm" href="tel:${esc(c.phone)}">📞</a>` : ''}
         ${mine(c) ? `<button class="btn sm" data-visit="${c.id}">زيارة</button>` : ''}</div>`;
   const bindItems = (box, rows) => {
-    box.querySelectorAll('.item[data-id]').forEach((it) => it.onclick = () => { const c = rows.find((x) => x.id === it.dataset.id); if (mine(c)) clientModal(c); else clientInfoModal(c); });
+    box.querySelectorAll('.item[data-id]').forEach((it) => it.onclick = (ev) => { if (ev.target.closest('a')) return; const c = rows.find((x) => x.id === it.dataset.id); if (mine(c)) clientModal(c); else clientInfoModal(c); });
     box.querySelectorAll('[data-visit]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); visitModal(b.dataset.visit); });
   };
   const draw = () => {
@@ -34,7 +34,7 @@ async function vClients(v) {
       <button class="btn sec sm" data-bc="root">كل المحافظات</button>
       ${S.cg !== null ? `<button class="btn sec sm" data-bc="gov">› ${esc(lab(S.cg))}</button>` : ''}
       ${S.cc !== null ? `<span class="chip">› ${esc(lab(S.cc))}</span>` : ''}</div>`;
-    bc.querySelectorAll('[data-bc]').forEach((b) => b.onclick = () => { if (b.dataset.bc === 'root') { S.cg = null; S.cc = null; } else S.cc = null; draw(); });
+    bc.querySelectorAll('[data-bc]').forEach((b) => b.onclick = () => { if (b.dataset.bc === 'root') { S.cg = null; S.cc = null; } else S.cc = null; navPush(); draw(); });
     if (S.cg === null) {
       const gs = new Map();
       base.forEach((c) => { const g = c.governorate || ''; const o = gs.get(g) || { n: 0, cities: new Set() }; o.n++; o.cities.add(c.city || ''); gs.set(g, o); });
@@ -43,7 +43,7 @@ async function vClients(v) {
       box.innerHTML = (arr.map(([g, o], i) => `<div class="item" data-gi="${i}"><div class="ic">🗺️</div><div class="grow"><b>${esc(lab(g))}</b><div class="muted">${o.n} عميل • ${[...o.cities].filter(Boolean).length} مدينة</div></div>
         ${o.n === 0 && g ? `<button class="btn bad sm" data-dg="${i}">حذف</button>` : ''}</div>`).join('') || '<div class="empty">مفيش عملاء — ضيف محافظة أو ارفع إكسيل</div>')
         + `<button class="btn sec block" id="addg" style="margin-top:8px">＋ محافظة</button>`;
-      box.querySelectorAll('[data-gi]').forEach((it) => it.onclick = () => { S.cg = arr[+it.dataset.gi][0]; S.cc = null; draw(); });
+      box.querySelectorAll('[data-gi]').forEach((it) => it.onclick = () => { S.cg = arr[+it.dataset.gi][0]; S.cc = null; navPush(); draw(); });
       box.querySelectorAll('[data-dg]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); run(b, async () => {
         const g = arr[+b.dataset.dg][0]; if (!confirm('حذف المحافظة ' + g + '؟')) return;
         const { error } = await sb.from('client_cities').delete().eq('governorate', g); if (error) throw error;
@@ -52,7 +52,7 @@ async function vClients(v) {
       $('#addg').onclick = (e) => run(e.target, async () => {
         const g = (prompt('اسم المحافظة') || '').trim(); if (!g) return;
         const { data, error } = await sb.from('client_cities').insert({ company_id: S.me.company_id, governorate: g, city: '' }).select();
-        if (error) throw error; extra = extra.concat(data || []); S.cities = extra; S.cg = g; S.cc = null; draw();
+        if (error) throw error; extra = extra.concat(data || []); S.cities = extra; S.cg = g; S.cc = null; navPush(); draw();
       });
     } else if (S.cc === null) {
       const gl = base.filter((c) => (c.governorate || '') === S.cg), cs = new Map();
@@ -62,7 +62,7 @@ async function vClients(v) {
       box.innerHTML = (arr.map(([c, n], i) => `<div class="item" data-ci="${i}"><div class="ic">🏙️</div><div class="grow"><b>${esc(lab(c))}</b><div class="muted">${n} عميل</div></div>
         ${n === 0 && c ? `<button class="btn bad sm" data-dc="${i}">حذف</button>` : ''}</div>`).join('') || '<div class="empty">مفيش مدن</div>')
         + (S.cg ? `<button class="btn sec block" id="addcity" style="margin-top:8px">＋ مدينة في ${esc(S.cg)}</button>` : '');
-      box.querySelectorAll('[data-ci]').forEach((it) => it.onclick = () => { S.cc = arr[+it.dataset.ci][0]; draw(); });
+      box.querySelectorAll('[data-ci]').forEach((it) => it.onclick = () => { S.cc = arr[+it.dataset.ci][0]; navPush(); draw(); });
       box.querySelectorAll('[data-dc]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); run(b, async () => {
         const c = arr[+b.dataset.dc][0]; if (!confirm('حذف المدينة ' + c + '؟')) return;
         const { error } = await sb.from('client_cities').delete().eq('governorate', S.cg).eq('city', c); if (error) throw error;
@@ -121,7 +121,7 @@ function clientModal(c) {
     <div class="muted" id="c_loc">${c.lat ? '' : (c.id ? 'الموقع هيتسجل تلقائي في أول زيارة.' : 'الموقع هيتسجل تلقائي في أول زيارة، أو حدده دلوقتي.')}</div>
     ${c.id && c.lat ? '<button class="btn sec sm" id="c_gps2" style="margin-top:6px">➕ إضافة موقع تاني</button>' : (!c.lat ? '<button class="btn sec sm" id="c_gps" style="margin-top:6px">📍 تحديد موقعي الحالي للعميل</button>' : '')}
     <div class="row" style="margin-top:12px"><button class="btn grow" id="c_save">حفظ</button>
-      ${c.id ? '<button class="btn bad" id="c_del">حذف</button>' : ''}<button class="btn sec" onclick="document.getElementById('modal').remove()">إلغاء</button></div>`);
+      ${c.id ? '<button class="btn bad" id="c_del">حذف</button>' : ''}<button class="btn sec" data-close>إلغاء</button></div>`);
   let lat = c.lat || null, lng = c.lng || null;
   const g1 = $('#c_gps');
   if (g1) g1.onclick = (e) => run(e.target, async () => {
@@ -170,7 +170,7 @@ function clientInfoModal(c) {
     <div class="muted">${[c.specialty, c.governorate, c.city, c.area, c.address].filter(Boolean).map(esc).join(' • ')}</div>
     ${c.phone ? `<p><a class="btn sec sm" href="tel:${esc(c.phone)}">📞 ${esc(c.phone)}</a></p>` : ''}
     <label>المواقع</label>${locsHtml(c, true)}
-    <button class="btn sec block" style="margin-top:8px" onclick="document.getElementById('modal').remove()">إغلاق</button>`);
+    <button class="btn sec block" style="margin-top:8px" data-close>إغلاق</button>`);
   document.querySelectorAll('[data-rl]').forEach((b) => b.onclick = () => run(b, async () => {
     if (!confirm('حذف الموقع؟')) return;
     const { error } = await sb.rpc('remove_client_location', { p_client: c.id, p_idx: Number(b.dataset.rl) }); if (error) throw error;
@@ -203,7 +203,7 @@ function excelModal() {
     <label>الملف</label><input id="x_f" type="file" accept=".xlsx,.xls,.csv">
     <label class="row" style="gap:8px;margin:8px 0 0;color:var(--ink)"><input type="checkbox" id="x_skip" checked style="width:auto"> تخطي المكرر (نفس الاسم والمدينة)</label>
     <div id="x_s" class="muted" style="margin-top:8px"></div>
-    <div class="row" style="margin-top:12px"><button class="btn grow" id="x_go" disabled>رفع</button><button class="btn sec" onclick="document.getElementById('modal').remove()">إلغاء</button></div>`);
+    <div class="row" style="margin-top:12px"><button class="btn grow" id="x_go" disabled>رفع</button><button class="btn sec" data-close>إلغاء</button></div>`);
   let parsed = [];
   const key = (n, c) => (n + '|' + (c || '')).toLowerCase().replace(/\s+/g, ' ').trim();
   const pick = (r, keys) => { for (const k of Object.keys(r)) if (keys.includes(String(k).trim().toLowerCase()) || keys.includes(String(k).trim())) return String(r[k]).trim(); return ''; };

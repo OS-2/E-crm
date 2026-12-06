@@ -11,12 +11,15 @@ const ICONS = {
   me: IC('<circle cx="5.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18.5" cy="12" r="1.3"/>')
 };
 ICONS.pstats = ICONS.stats;
-const TABS = () => isPM() ? [['products', 'المنتجات'], ['pstats', 'إحصائيات'], ['me', 'حسابي']] : [
+const TABS = () => isPM() ? [['products', 'المنتجات'], ['pstats', 'إحصائيات'], ['me', 'حسابي']]
+  : isAdminRole() ? [['today', 'الرئيسية'], ['stats', 'إحصائيات'], ['team', 'الفريق'], ['me', 'حسابي']] : [
   ['today', 'الرئيسية'], ['clients', 'العملاء'], ['plans', 'الخطط'],
   ['stats', 'إحصائيات'], ...(isMgr() ? [['team', 'الفريق']] : []), ['me', 'حسابي']
 ];
 function shell() {
+  navInit();
   if (isPM() && !['products', 'pstats', 'me'].includes(S.tab)) S.tab = 'products';
+  if (isAdminRole() && S.tab === 'clients') S.tab = 'today';
   $app.innerHTML = `
     <div class="topbar"><img src="logo.svg" alt=""><h1 id="ttl">E-CRM</h1><span class="chip">${esc(S.me.full_name)}</span></div>
     <div class="page" id="view"></div>
@@ -30,12 +33,13 @@ function banner() {
   if (s.days_left <= 7) return `<div class="banner">⏳ الاشتراك هينتهي بعد ${s.days_left} يوم${s.status === 'trial' ? ' (فترة تجريبية)' : ''}.</div>`;
   return '';
 }
-async function go(tab) {
+async function go(tab, fromPop) {
   S.tab = tab; S.rep = null;
+  if (fromPop) curSnap = JSON.stringify(snap()); else navPush();
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === tab));
   const v = $('#view'); v.innerHTML = '<p class="empty">جاري التحميل…</p>';
   const titles = { products: 'المنتجات', pstats: 'إحصائيات المنتجات', attendance: 'الحضور', today: 'زيارات اليوم', clients: 'العملاء', plans: 'الخطط', stats: 'الإحصائيات', team: 'الفريق', me: 'حسابي' };
-  $('#ttl').textContent = titles[tab];
+  $('#ttl').textContent = (tab === 'today' && isAdminRole()) ? 'نظرة عامة' : titles[tab];
   try {
     await ({ products: vProducts, pstats: vPStats, attendance: vAttendance, today: vToday, clients: vClients, plans: vPlans, stats: vStats, team: vTeam, me: vMe }[tab])(v);
   } catch (e) {
@@ -66,6 +70,7 @@ const mine = (c) => c.owner_id === S.me.id;
 
 /* ---------- اليوم ---------- */
 async function vToday(v) {
+  if (isAdminRole()) return vOwnerHome(v);
   const d = today();
   const queued = qGet().filter((x) => x.visit_date === d);
   if (!navigator.onLine) {
@@ -128,6 +133,42 @@ async function vToday(v) {
     if (error) throw error; toast('تم إرسال التقرير ✔'); go('today');
   });
 }
+/* الرئيسية للـ Owner: نظرة عامة على الشركة بدل زيارات اليوم والتقرير */
+async function vOwnerHome(v) {
+  const t = today(), from = addDays(t, -6);
+  const [visits, people, pr] = await Promise.all([
+    pageAll(() => sb.rpc('team_visits', { p_from: from, p_to: t })),
+    pageAll(() => sb.from('profiles').select('id,full_name,role,active,pending').order('created_at')),
+    sb.rpc('my_pending_approvals')
+  ]);
+  const byId = Object.fromEntries(people.map((p) => [p.id, p]));
+  const field = people.filter((p) => p.active && !p.pending && !NO_MGR.includes(p.role));
+  const tv = visits.filter((x) => x.visit_date === t);
+  const started = new Set(tv.map((x) => x.user_id));
+  const idle = field.filter((p) => !started.has(p.id));
+  const pendUsers = people.filter((p) => p.pending).length, pendPlans = (pr.data || []).length;
+  const days = []; for (let i = 6; i >= 0; i--) days.push(addDays(t, -i));
+  const cnt = Object.fromEntries(days.map((d) => [d, 0])); visits.forEach((x) => { if (x.visit_date in cnt) cnt[x.visit_date]++; });
+  const mx = Math.max(1, ...Object.values(cnt));
+  const dn = (d) => new Date(d + 'T12:00:00').toLocaleDateString('ar-EG', { weekday: 'short' });
+  v.innerHTML = `
+    ${banner()}
+    <div style="margin-bottom:12px"><b>${new Date(t + 'T12:00:00').toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' })}</b>
+      <div class="muted">${esc(S.sub?.company_name || '')}</div></div>
+    <div class="card"><div class="stat">
+      <div><b>${tv.length}</b><span class="muted">زيارات النهاردة</span></div>
+      <div><b>${started.size} / ${field.length}</b><span class="muted">اشتغلوا النهاردة</span></div>
+      ${S.me.role === 'business_unit' ? `<div><b>${pendPlans}</b><span class="muted">خطط منتظرة اعتمادك</span></div>` : `<div><b>${field.length}</b><span class="muted">أعضاء الفريق</span></div>`}
+      <div><b>${pendUsers}</b><span class="muted">بانتظار التفعيل</span></div></div></div>
+    <div class="row wrap" style="margin-bottom:12px">
+      <button class="btn sec sm" data-g="team">👥 الفريق</button><button class="btn sec sm" data-g="stats">📊 إحصائيات</button>
+      ${S.me.role === 'business_unit' ? '<button class="btn sec sm" data-g="plans">📅 خطط للاعتماد</button>' : ''}<button class="btn sec sm" data-g="attendance">🕒 الحضور</button></div>
+    <div class="card"><h3>آخر 7 أيام</h3><div style="display:flex;align-items:flex-end;gap:6px;height:90px">${days.map((d) => `<div style="flex:1;text-align:center"><div title="${cnt[d]}" style="background:var(--brand);border-radius:3px 3px 0 0;height:${Math.max(3, (cnt[d] / mx) * 70)}px"></div><div class="muted" style="font-size:11px">${cnt[d]}<br>${dn(d)}</div></div>`).join('')}</div></div>
+    <div class="card"><h3>آخر زيارات النهاردة</h3>${tv.length ? tv.slice(0, 12).map((x) => `<div class="item"><div class="ic">${TICON[x.client_type] || '📍'}</div>
+      <div class="grow"><b>${esc(x.client_name || '—')}</b><div class="muted">${esc(byId[x.user_id]?.full_name || '')}${x.visit_time ? ' • ' + x.visit_time.slice(0, 5) : ''} • ${esc(x.outcome || '')}</div></div></div>`).join('') : '<div class="empty">لسه مفيش زيارات النهاردة</div>'}</div>
+    ${idle.length && field.length ? `<div class="card"><h3>ماسجلوش زيارات لسه (${idle.length})</h3><div class="muted">${idle.slice(0, 15).map((p) => esc(p.full_name)).join(' • ')}${idle.length > 15 ? ' …' : ''}</div></div>` : ''}`;
+  v.querySelectorAll('[data-g]').forEach((b) => b.onclick = () => go(b.dataset.g));
+}
 function composeReport(d, visits) {
   const day = new Date(d + 'T12:00:00').toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   let t = `تقرير زيارات ${day}\nالمندوب: ${S.me.full_name}\nعدد الزيارات: ${visits.length}\n`;
@@ -161,7 +202,7 @@ async function visitModal(prefClient) {
     ${prods.length ? `<label>المنتجات اللي اتعرضت</label><div class="row wrap" id="v_prods">${prods.map((x) => `<button type="button" class="btn sec sm" data-pp="${x.id}">${esc(x.name)}</button>`).join('')}</div><div id="v_pnote"></div>` : ''}
     <label>متابعة مطلوبة (اختياري)</label><input id="v_fu" placeholder="مثال: أبعت عينات الأسبوع الجاي">
     <label>تاريخ المتابعة / الزيارة الجاية (اختياري)</label><input id="v_next" type="date">
-    <div class="row" style="margin-top:12px"><button class="btn grow" id="v_save">حفظ</button><button class="btn sec" onclick="document.getElementById('modal').remove()">إلغاء</button></div>`);
+    <div class="row" style="margin-top:12px"><button class="btn grow" id="v_save">حفظ</button><button class="btn sec" data-close>إلغاء</button></div>`);
   const fill = () => {
     const q = val('v_q').toLowerCase();
     $('#v_c').innerHTML = clients.filter((c) => !q || c.name.toLowerCase().includes(q)).slice(0, 80)
