@@ -10,10 +10,12 @@ const money = (n) => Number(n || 0).toLocaleString('ar-EG');
 function init(helpers) { H = helpers; }
 
 async function whatsapp() {
-  if (waCache !== null) return waCache;
-  const { data } = await H.sb.from('platform_settings').select('value').eq('key', 'whatsapp').maybeSingle();
-  waCache = normalizePhone(data?.value || '');
-  return waCache;
+  // بيتجاب من السيرفر في كل مرة عشان أي تغيير في لوحة الأدمن يظهر فوراً
+  try {
+    const { data } = await H.sb.from('platform_settings').select('value').eq('key', 'whatsapp').maybeSingle();
+    waCache = normalizePhone(data?.value || '');
+  } catch (_) { /* أوفلاين: نستخدم آخر رقم معروف */ }
+  return waCache || '';
 }
 function normalizePhone(p) {
   let d = String(p || '').replace(/[^\d]/g, '');
