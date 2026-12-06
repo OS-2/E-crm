@@ -138,11 +138,11 @@ function showInstructions(r, onDone) {
     <button class="btn sec block" style="margin-top:8px" id="pay_later">هدفع بعدين</button>`);
   document.getElementById('pay_cp').onclick = () => copy(r.account || '');
   document.getElementById('pay_later').onclick = () => { H.closeModal(); if (onDone) onDone(); };
-  document.getElementById('pay_done').onclick = (e) => H.run(e.target, async () => {
-    const { error } = await H.sb.rpc('mark_payment_sent', { p_id: r.id });
-    if (error) throw error;
+  document.getElementById('pay_done').onclick = async () => {
+    const pending = H.sb.rpc('mark_payment_sent', { p_id: r.id });   // بيتسجل في الخلفية والرسالة التالية تظهر فوراً
     await showWhatsApp(r, onDone);
-  });
+    try { const { error } = await pending; if (error) throw error; } catch (e) { H.toast(H.errMsg(e)); }
+  };
 }
 
 /* خطوة 3: التأكيد عبر واتساب */

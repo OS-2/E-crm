@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://cdn.jsdelivr.net; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#F6EFE2">
 <title>E-CRM</title>
 <link rel="icon" href="logo.svg">
@@ -11,10 +13,6 @@
 <body>
 <div id="app"><div class="center"><img src="logo.svg" width="80" alt=""></div></div>
 <script src="vendor/supabase.js"></script>
-<script>
-  // لو الملف المحلي مش موجود (تشغيل تجريبي) نجيبه من الإنترنت
-  if (!window.supabase) document.write('<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"><\/script>');
-</script>
 <script src="js/config.js"></script>
 <script src="js/pay.js"></script>
 <script src="js/app.js"></script>

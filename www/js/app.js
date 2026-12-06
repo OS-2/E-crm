@@ -78,14 +78,78 @@ function toast(msg) {
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
   document.body.appendChild(t); clearTimeout(toastT); toastT = setTimeout(() => t.remove(), 3200);
 }
+/* زرار الرجوع في الموبايل: يقفل النافذة أو يرجع للشاشة اللي قبلها بدل ما يطلع من التطبيق */
+let modalPushed = false, staleCount = 0, curSnap = '';
+const snap = () => ({ tab: S.tab, cg: S.cg ?? null, cc: S.cc ?? null, target: S.target || null });
+function navPush() {
+  const s = JSON.stringify(snap()); if (s === curSnap) return;
+  curSnap = s; try { history.pushState(snap(), ''); } catch (_) {}
+}
+function navInit() { curSnap = JSON.stringify(snap()); try { history.replaceState(snap(), ''); } catch (_) {} }
+window.addEventListener('popstate', (e) => {
+  const m = document.getElementById('modal');
+  if (m) { m.remove(); modalPushed = false; return; }
+  if (staleCount > 0) { staleCount--; history.back(); return; }
+  const st = e.state;
+  if (!S.me || !st || !st.tab) return;
+  S.cg = st.cg; S.cc = st.cc; S.target = st.target;
+  go(st.tab, true);
+});
+document.addEventListener('click', (e) => {
+  const t = e.target.closest ? e.target.closest('[data-close],[data-reload]') : null;
+  if (!t) return;
+  if (t.hasAttribute('data-reload')) location.reload(); else closeModal();
+});
+/* سحب الشاشة لتحت للتحديث */
+async function refreshApp() {
+  if (!S.me) { location.reload(); return; }
+  try { if (navigator.onLine) { const { data } = await sb.rpc('my_subscription'); if (data) S.sub = data; await flushQueue(true); } } catch (_) { /* أوفلاين */ }
+  S.clients = null;
+  try { await go(S.tab, true); toast('تم التحديث ✔'); } catch (e) { toast(errMsg(e)); }
+}
+(function pullToRefresh() {
+  let y0 = null, dy = 0, ind = null, busy = false;
+  const el = () => {
+    if (ind) return ind;
+    ind = document.createElement('div');
+    ind.style.cssText = 'position:fixed;top:0;left:0;right:0;text-align:center;z-index:30;pointer-events:none;transform:translateY(-70px);padding-top:calc(env(safe-area-inset-top) + 8px)';
+    ind.innerHTML = '<span style="display:inline-block;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:6px 14px;font-size:13px;color:var(--ink)"></span>';
+    document.body.appendChild(ind); return ind;
+  };
+  const hide = () => { if (ind) { ind.style.transition = 'transform .2s'; ind.style.transform = 'translateY(-70px)'; } };
+  document.addEventListener('touchstart', (e) => {
+    y0 = null; dy = 0;
+    if (busy || window.scrollY > 0 || !S.me || e.touches.length !== 1 || document.getElementById('modal')) return;
+    if (e.target.closest && e.target.closest('input,textarea,select')) return;
+    y0 = e.touches[0].clientY;
+  }, { passive: true });
+  document.addEventListener('touchmove', (e) => {
+    if (y0 === null) return;
+    dy = e.touches[0].clientY - y0;
+    if (window.scrollY > 0) { y0 = null; hide(); return; }
+    if (dy <= 0) return;
+    const i = el(); i.style.transition = 'none';
+    i.style.transform = 'translateY(' + (Math.min(dy * 0.45, 70) - 70) + 'px)';
+    i.firstChild.textContent = dy > 90 ? '↑ سيب للتحديث' : '↓ اسحب للتحديث';
+  }, { passive: true });
+  document.addEventListener('touchend', async () => {
+    if (y0 === null) return;
+    const go_ = dy > 90; y0 = null; dy = 0; hide();
+    if (go_ && !busy) { busy = true; try { await refreshApp(); } finally { busy = false; } }
+  }, { passive: true });
+})();
 function modal(html) {
-  closeModal();
+  const old = $('#modal'); if (old) old.remove();
   const m = document.createElement('div'); m.className = 'modal'; m.id = 'modal';
   m.innerHTML = '<div>' + html + '</div>';
   m.addEventListener('click', (e) => { if (e.target === m) closeModal(); });
   document.body.appendChild(m);
+  if (!modalPushed) { modalPushed = true; try { history.pushState({ m: 1 }, ''); } catch (_) {} }
 }
-function closeModal() { const m = $('#modal'); if (m) m.remove(); }
+function closeModal() {
+  const m = $('#modal');
+  if (m) { m.remove(); if (modalPushed) { modalPushed = false; staleCount++; } }
+}
 async function run(btn, fn) {
   if (btn) btn.disabled = true;
   try { await fn(); } catch (e) { toast(errMsg(e)); } finally { if (btn) btn.disabled = false; }
@@ -103,7 +167,7 @@ function getPos() {
 async function init() {
   const { data } = await sb.auth.getSession();
   S.user = data.session?.user || null;
-  sb.auth.onAuthStateChange((ev, sess) => { if (ev === 'SIGNED_OUT') { S.user = null; S.me = null; S.skipMgr = false; S.rep = null; S.target = null; showAuth(); } });
+  sb.auth.onAuthStateChange((ev, sess) => { if (ev === 'SIGNED_OUT') { wipeCache(); S.user = null; S.me = null; S.skipMgr = false; S.rep = null; S.target = null; showAuth(); } });
   if (!S.user) return showAuth();
   await loadMe();
 }
@@ -117,7 +181,7 @@ async function loadMe() {
     me = r.data;
   } catch (e) {
     const c = safeGet('ecrm_me_' + S.user.id);
-    if (!isNet(e) || !c) { $app.innerHTML = '<div class="center"><p>مفيش اتصال بالإنترنت</p><button class="btn" onclick="location.reload()">إعادة المحاولة</button></div>'; return; }
+    if (!isNet(e) || !c) { $app.innerHTML = '<div class="center"><p>مفيش اتصال بالإنترنت</p><button class="btn" data-reload>إعادة المحاولة</button></div>'; return; }
     ({ me, sub: S.sub } = JSON.parse(c)); offlineBoot = true;
   }
   if (!me) {
@@ -188,6 +252,10 @@ async function showPickManager() {
 function safeGet(k) { try { return localStorage.getItem(k); } catch (_) { return null; } }
 function safeSet(k, v) { try { localStorage.setItem(k, v); } catch (_) {} }
 function safeDel(k) { try { localStorage.removeItem(k); } catch (_) {} }
+/* عند تسجيل الخروج: مسح البيانات المحفوظة على الجهاز (القائمة والمنتجات والبروفايل). الزيارات غير المرفوعة بتفضل عشان ماتضيعش */
+function wipeCache() {
+  try { Object.keys(localStorage).filter((k) => /^ecrm_(cl|pr|me)_/.test(k) || k === 'ecrm_pending').forEach((k) => localStorage.removeItem(k)); } catch (_) {}
+}
 
 /* ---------- طابور الأوفلاين ---------- */
 const qKey = () => 'ecrm_q_' + (S.user?.id || '');
@@ -234,7 +302,7 @@ function showAuth(mode) {
     <div class="card">
       ${su ? `<label>الاسم</label><input id="a_name" autocomplete="name">
               <label>كود الانضمام / الدعوة</label><input id="a_code" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:2px">
-              <div id="a_co" class="muted" style="margin-top:4px"></div><div id="a_rolebox"></div>` : ''}
+              <div id="a_co" class="muted" style="margin-top:4px"></div><div id="a_rolebox">${roleBoxHtml()}</div>` : ''}
       <label>الإيميل</label><input id="a_email" type="email" autocomplete="email" inputmode="email" dir="ltr">
       <label>كلمة السر</label><input id="a_pass" type="password" autocomplete="${su ? 'new-password' : 'current-password'}" dir="ltr">
       <button class="btn block" style="margin-top:14px" id="a_go">${su ? 'إنشاء الحساب' : 'دخول'}</button>
@@ -255,7 +323,7 @@ function showAuth(mode) {
     }
     const name = val('a_name'), code = val('a_code').toUpperCase();
     if (!name || !code) throw new Error('اكتب الاسم وكود الدعوة');
-    if (pass.length < 6) throw new Error('كلمة السر لازم 6 حروف على الأقل');
+    if (pass.length < 8) throw new Error('كلمة السر لازم 8 حروف على الأقل');
     const chk = await sb.rpc('check_invite', { p_code: code });
     if (!chk.data?.valid) throw new Error('invalid_code');
     const role = chk.data.kind === 'join' ? ($('#a_role')?.value || '') : null;
@@ -284,13 +352,19 @@ async function showRoleBox(boxId) {
   const note = () => { $('#a_rnote').textContent = BIG_ROLES.includes($('#a_role').value) ? 'الوظيفة دي بتحتاج تفعيل من الـ Owner أو الـ HR قبل ما تشتغل.' : ''; };
   $('#a_role').onchange = note; note();
 }
+function roleNote() {
+  const sel = $('#a_role'), n = $('#a_rnote'); if (!sel || !n) return;
+  n.textContent = sel.disabled ? 'الوظيفة اتحددت من الدعوة.' : (BIG_ROLES.includes(sel.value) ? 'الوظيفة دي بتحتاج تفعيل من الـ Owner أو الـ HR قبل ما تشتغل.' : '');
+}
 function bindCode(codeId, coId, boxId) {
+  const sel = $('#a_role'); if (sel) sel.onchange = roleNote; roleNote();
   $('#' + codeId).addEventListener('change', async () => {
     const { data } = await sb.rpc('check_invite', { p_code: val(codeId) });
-    const box = $('#' + boxId);
-    if (!data?.valid) { $('#' + coId).textContent = '✖ الكود غير صحيح'; if (box) box.innerHTML = ''; return; }
-    if (data.kind === 'join') { $('#' + coId).textContent = '✔ ' + data.company_name; await showRoleBox(boxId); }
-    else { $('#' + coId).textContent = '✔ ' + data.company_name + ' — ' + (ROLES[data.role] || ''); if (box) box.innerHTML = ''; }
+    const r = $('#a_role');
+    if (!data?.valid) { $('#' + coId).textContent = '✖ الكود غير صحيح'; if (r) r.disabled = false; roleNote(); return; }
+    if (data.kind === 'join') { $('#' + coId).textContent = '✔ ' + data.company_name; if (r) r.disabled = false; }
+    else { $('#' + coId).textContent = '✔ ' + data.company_name + ' — ' + (ROLES[data.role] || ''); if (r && data.role) { r.value = data.role; r.disabled = true; } }
+    roleNote();
   });
 }
 
@@ -303,7 +377,7 @@ function showJoin() {
     <div class="card">
       <label>الاسم</label><input id="j_name">
       <label>كود الانضمام / الدعوة</label><input id="j_code" style="text-transform:uppercase;letter-spacing:2px">
-      <div id="j_co" class="muted" style="margin-top:4px"></div><div id="a_rolebox"></div>
+      <div id="j_co" class="muted" style="margin-top:4px"></div><div id="a_rolebox">${roleBoxHtml()}</div>
       <button class="btn block" style="margin-top:14px" id="j_go">انضمام</button>
     </div>
     <button class="btn sec block" id="j_out">تسجيل خروج</button>

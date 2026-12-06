@@ -3,5 +3,9 @@
   "appName": "E-CRM",
   "webDir": "www",
   "backgroundColor": "#F6EFE2",
-  "android": { "allowMixedContent": false }
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  },
+  "loggingBehavior": "none"
 }
