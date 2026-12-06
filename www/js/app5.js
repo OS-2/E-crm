@@ -30,7 +30,7 @@ function productModal(x) {
     <label>وصف</label><textarea id="p_d">${esc(x.description)}</textarea>
     <label>ملاحظة للمناديب (بتظهر وقت تسجيل الزيارة)</label><textarea id="p_r" placeholder="مثال: ركز على الجرعة الجديدة…">${esc(x.rep_note)}</textarea>
     <label class="row" style="gap:8px"><input type="checkbox" id="p_a" style="width:auto" ${x.id && !x.active ? '' : 'checked'}> متاح</label>
-    <div class="row" style="margin-top:12px"><button class="btn grow" id="p_save">حفظ</button>${x.id ? '<button class="btn bad" id="p_del">حذف</button>' : ''}<button class="btn sec" onclick="document.getElementById(\'modal\').remove()">إلغاء</button></div>`);
+    <div class="row" style="margin-top:12px"><button class="btn grow" id="p_save">حفظ</button>${x.id ? '<button class="btn bad" id="p_del">حذف</button>' : ''}<button class="btn sec" data-close>إلغاء</button></div>`);
   $('#p_save').onclick = (e) => run(e.target, async () => {
     if (!val('p_n')) throw new Error('اكتب اسم المنتج');
     const row = { name: val('p_n'), description: val('p_d') || null, rep_note: val('p_r') || null, active: $('#p_a').checked };
@@ -171,7 +171,7 @@ function inviteModal(people) {
     <label>الدور</label><select id="i_r">${roles.map((r) => `<option value="${r}">${esc(ROLES[r])}</option>`).join('')}</select>
     <label>المدير المباشر</label><select id="i_p"></select>
     <div id="i_out"></div>
-    <div class="row" style="margin-top:12px"><button class="btn grow" id="i_go">إنشاء الكود</button><button class="btn sec" onclick="document.getElementById('modal').remove()">إغلاق</button></div>`);
+    <div class="row" style="margin-top:12px"><button class="btn grow" id="i_go">إنشاء الكود</button><button class="btn sec" data-close>إغلاق</button></div>`);
   const adm = isAdminRole();
   const fillP = () => {
     const r = val('i_r');
@@ -197,7 +197,7 @@ function manageModal(p, people) {
     <label>الدور</label><select id="m_r">${roles.map((r) => `<option value="${r}" ${p.role === r ? 'selected' : ''}>${esc(ROLES[r])}</option>`).join('')}</select>
     <label>المدير المباشر</label><select id="m_p"></select>
     <label class="row" style="gap:8px"><input type="checkbox" id="m_a" style="width:auto" ${p.active ? 'checked' : ''}> مفعّل</label>
-    <div class="row" style="margin-top:12px"><button class="btn grow" id="m_go">حفظ</button><button class="btn sec" onclick="document.getElementById('modal').remove()">إلغاء</button></div>`);
+    <div class="row" style="margin-top:12px"><button class="btn grow" id="m_go">حفظ</button><button class="btn sec" data-close>إلغاء</button></div>`);
   const fillP = () => {
     const r = val('m_r');
     if (r === 'hr') { $('#m_p').innerHTML = '<option value="">— بدون مدير —</option>'; $('#m_p').disabled = true; return; }
@@ -220,7 +220,7 @@ async function userVisitsModal(p) {
     <div class="card">${data.length ? data.map((x) => `<div class="item"><div class="ic">${TICON[x.client_type] || '📍'}</div>
       <div class="grow"><b>${esc(x.client_name || '')}</b><div class="muted">${fmtDate(x.visit_date)} • ${esc(x.outcome || '')}${x.notes ? ' • ' + esc(x.notes) : ''}</div></div>
       ${x.lat ? `<a class="btn sec sm" target="_blank" href="https://maps.google.com/?q=${x.lat},${x.lng}">📍</a>` : ''}</div>`).join('') : '<div class="empty">مفيش زيارات</div>'}</div>
-    <button class="btn sec block" onclick="document.getElementById('modal').remove()">إغلاق</button>`);
+    <button class="btn sec block" data-close>إغلاق</button>`);
 }
 
 /* ---------- حسابي ---------- */

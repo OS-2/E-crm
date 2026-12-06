@@ -63,10 +63,10 @@ async function vPlans(v) {
         <div class="row"><div class="grow"><b>${esc(names[p.user_id] || '')}</b><div class="muted">${planTitle(p)} • ${planItems(p).length} عميل</div></div>
           <button class="btn ok sm" data-d="approved" data-id="${p.id}">اعتماد</button><button class="btn bad sm" data-d="rejected" data-id="${p.id}">رفض</button></div>
         ${planDetails(p, cmap, null)}</div>`).join('')}</div>` : ''}
-    <div class="row" style="margin-bottom:10px"><b class="grow">خططي</b><button class="btn" id="addp">+ خطة</button></div>
+    ${isAdminRole() ? (pend.length ? '' : '<div class="card"><div class="empty">مفيش خطط بانتظار اعتمادك</div></div>') : `    <div class="row" style="margin-bottom:10px"><b class="grow">خططي</b><button class="btn" id="addp">+ خطة</button></div>
     <div class="seg">${[['all', 'الكل'], ['daily', 'يومية'], ['weekly', 'أسبوعية'], ['monthly', 'شهرية']].map(([k, n]) => `<button data-f="${k}" class="${flt === k ? 'on' : ''}">${n}</button>`).join('')}</div>
-    ${list.length ? list.map(mineCard).join('') : '<div class="card"><div class="empty">مفيش خطط</div></div>'}`;
-  $('#addp').onclick = () => planModal();
+    ${list.length ? list.map(mineCard).join('') : '<div class="card"><div class="empty">مفيش خطط</div></div>'}`}`;
+  const addp = $('#addp'); if (addp) addp.onclick = () => planModal();
   v.querySelectorAll('.seg button').forEach((b) => b.onclick = () => { S.planFilter = b.dataset.f; vPlans(v); });
   v.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => run(b, async () => {
     const note = b.dataset.d === 'rejected' ? (prompt('سبب الرفض (اختياري)') || null) : null;
@@ -104,7 +104,7 @@ async function planModal(plan) {
     <div id="p_days" style="display:flex;gap:6px;overflow-x:auto;padding:10px 0"></div>
     <div id="p_day"></div>
     <div class="row" style="margin-top:12px"><button class="btn sec grow" id="p_draft">حفظ كمسودة</button><button class="btn ok grow" id="p_send">إرسال للاعتماد</button></div>
-    <button class="btn sec block" style="margin-top:8px" onclick="document.getElementById('modal').remove()">إلغاء</button>`);
+    <button class="btn sec block" style="margin-top:8px" data-close>إلغاء</button>`);
   $('#p_p').value = st.period; $('#p_d').value = st.from;
   const drawDays = () => {
     $('#p_days').innerHTML = days.map((d) => `<button class="btn ${d === st.cur ? '' : 'sec'} sm" style="white-space:nowrap" data-day="${d}">${dShort(d)}${(st.sel[d] || []).length ? ' (' + st.sel[d].length + ')' : ''}</button>`).join('');
@@ -285,12 +285,12 @@ async function vStats(v) {
     <div id="st_drill"></div>`;
   v.querySelectorAll('[data-r]').forEach((b) => b.onclick = () => { S.rng = b.dataset.r; vStats(v); });
   v.querySelectorAll('[data-l]').forEach((b) => b.onclick = () => { S.late = Number(b.dataset.l); S.lateAll = false; vStats(v); });
-  v.querySelectorAll('[data-t]').forEach((b) => b.onclick = () => { S.target = b.dataset.t; vStats(v); });
+  v.querySelectorAll('[data-t]').forEach((b) => b.onclick = () => { S.target = b.dataset.t; navPush(); vStats(v); });
   $('#st_g').onchange = (e) => { S.gov = e.target.value; vStats(v); };
   const fi = $('#st_f'), ti = $('#st_t');
   if (fi) { fi.onchange = () => { S.cf = fi.value; vStats(v); }; ti.onchange = () => { S.ct = ti.value; vStats(v); }; }
   const all = $('#st_all'); if (all) all.onclick = () => { S.lateAll = !S.lateAll; vStats(v); };
-  const back = $('#st_back'); if (back) back.onclick = () => { const par = R.byId[target]?.parent_id; S.target = (par && scopeOf(R, S.me.id).has(par) && par !== S.me.id) ? par : null; vStats(v); };
+  const back = $('#st_back'); if (back) back.onclick = () => { const par = R.byId[target]?.parent_id; S.target = (par && scopeOf(R, S.me.id).has(par) && par !== S.me.id) ? par : null; navPush(); vStats(v); };
   const x = $('#st_x'); if (x) x.onclick = (e) => run(e.target, () => exportReport(R, f, to, target, gov));
   if (target !== S.me.id) {
     const mine15 = R.visits.filter((q) => q.user_id === target || (q.partners || []).includes(target)).slice(0, 15);
