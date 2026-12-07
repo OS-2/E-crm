@@ -48,7 +48,6 @@ const ERR = {
   name_required: 'اكتب اسمك',
   subscription_inactive: 'اشتراك الشركة منتهي أو موقوف',
   not_allowed: 'غير مسموح',
-  role_not_allowed: 'الدور ده غير مسموح',
   bad_parent: 'المدير المباشر غير مناسب',
   cannot_manage_self: 'مينفعش تعدل نفسك',
   has_team: 'عنده فريق تحته، مينفعش تنزّل رتبته',
@@ -62,6 +61,8 @@ const ERR = {
   plan_empty: 'اختار عميل واحد على الأقل قبل الإرسال',
   bad_plan: 'الخطة فيها بيانات غلط (عميل مش بتاعك أو تاريخ برة المدة)',
   no_profile: 'حسابك مش مكتمل',
+  edit_locked: 'التعديل متاح في نفس يوم تسجيل الزيارة بس',
+  role_not_allowed: 'التسجيل بكود الانضمام للمندوب أو Senior بس. للوظايف الإدارية اطلب دعوة شخصية من الـ Owner أو HR',
   'Invalid login credentials': 'الإيميل أو كلمة السر غلط',
   'User already registered': 'الإيميل ده مسجل قبل كده'
 };
@@ -342,8 +343,10 @@ function showAuth(mode) {
   });
 }
 
+const SIGNUP_ROLES = ['rep', 'senior_rep'];   // كود الانضمام العام: مندوب أو Senior بس
+const roleOpts = (list) => list.map((r) => `<option value="${r}">${esc(ROLES[r])}</option>`).join('');
 function roleBoxHtml() {
-  return `<label>وظيفتك</label><select id="a_role">${JOIN_ROLES.map((r) => `<option value="${r}">${esc(ROLES[r])}</option>`).join('')}</select>
+  return `<label>وظيفتك</label><select id="a_role">${roleOpts(SIGNUP_ROLES)}</select>
     <div id="a_rnote" class="muted" style="margin-top:4px"></div>`;
 }
 async function showRoleBox(boxId) {
@@ -361,9 +364,10 @@ function bindCode(codeId, coId, boxId) {
   $('#' + codeId).addEventListener('change', async () => {
     const { data } = await sb.rpc('check_invite', { p_code: val(codeId) });
     const r = $('#a_role');
-    if (!data?.valid) { $('#' + coId).textContent = '✖ الكود غير صحيح'; if (r) r.disabled = false; roleNote(); return; }
-    if (data.kind === 'join') { $('#' + coId).textContent = '✔ ' + data.company_name; if (r) r.disabled = false; }
-    else { $('#' + coId).textContent = '✔ ' + data.company_name + ' — ' + (ROLES[data.role] || ''); if (r && data.role) { r.value = data.role; r.disabled = true; } }
+    const reset = () => { if (r) { r.innerHTML = roleOpts(SIGNUP_ROLES); r.disabled = false; } };
+    if (!data?.valid) { $('#' + coId).textContent = '✖ الكود غير صحيح'; reset(); roleNote(); return; }
+    if (data.kind === 'join') { $('#' + coId).textContent = '✔ ' + data.company_name; reset(); }
+    else { $('#' + coId).textContent = '✔ ' + data.company_name + ' — ' + (ROLES[data.role] || ''); if (r && data.role) { r.innerHTML = roleOpts([data.role]); r.value = data.role; r.disabled = true; } }
     roleNote();
   });
 }
