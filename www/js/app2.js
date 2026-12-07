@@ -107,7 +107,7 @@ async function vToday(v) {
         <div class="item"><div class="ic">${TICON[x.client_type] || '📍'}</div>
           <div class="grow"><b>${esc(x.client_name || '—')}</b>
             <div class="muted">${esc(x.outcome || '')}${x.visit_type && x.visit_type !== 'single' ? ' • زيارة ' + VTYPE[x.visit_type][0] : ''}${x.notes ? ' • ' + esc(x.notes) : ''}${x.followup ? ' • متابعة: ' + esc(x.followup) : ''}</div></div>
-          <button class="btn sec sm" data-del="${x.id}">حذف</button></div>`).join('')
+          <button class="btn sec sm" data-edit="${x.id}">تعديل</button></div>`).join('')
         : '<div class="empty">لسه مفيش زيارات النهاردة</div>'}
     </div>
     <div class="card"><h3>تقرير اليوم ${rep ? '<span class="chip ok">اتبعت</span>' : ''}</h3>
@@ -120,10 +120,7 @@ async function vToday(v) {
     </div>`;
   $('#addv').onclick = () => visitModal();
   v.querySelectorAll('[data-pv]').forEach((b) => b.onclick = () => visitModal(b.dataset.pv));
-  v.querySelectorAll('[data-del]').forEach((b) => b.onclick = () => run(b, async () => {
-    if (!confirm('حذف الزيارة؟')) return;
-    const { error } = await sb.from('visits').delete().eq('id', b.dataset.del); if (error) throw error; go('today');
-  }));
+  v.querySelectorAll('[data-edit]').forEach((b) => b.onclick = () => editVisitModal(visits.find((x) => x.id === b.dataset.edit)));
   $('#regen').onclick = () => { $('#rep').value = composeReport(d, visits); };
   $('#cprep').onclick = async () => { try { await navigator.clipboard.writeText($('#rep').value); toast('تم النسخ'); } catch (_) { toast('مقدرتش أنسخ'); } };
   $('#sendrep').onclick = (e) => run(e.target, async () => {
@@ -180,6 +177,30 @@ function composeReport(d, visits) {
   });
   return t.trim();
 }
+/* تعديل زيارة (نفس يوم التسجيل بس): النتيجة والملاحظات والمتابعة والمنتجات */
+async function editVisitModal(x) {
+  if (!x) return;
+  const prods = (await loadProducts().catch(() => [])).filter((p) => p.active || (x.products || []).includes(p.id));
+  const chosen = new Set(x.products || []);
+  modal(`
+    <h3>تعديل زيارة — ${esc(x.client_name || '')}</h3>
+    <label>النتيجة</label>
+    <select id="e_o">${OUTCOMES.map((o) => `<option ${o === x.outcome ? 'selected' : ''}>${o}</option>`).join('')}</select>
+    <label>ملاحظات</label><textarea id="e_notes">${esc(x.notes)}</textarea>
+    ${prods.length ? `<label>المنتجات اللي اتعرضت</label><div class="row wrap">${prods.map((p) => `<button type="button" class="btn ${chosen.has(p.id) ? '' : 'sec'} sm" data-ep="${p.id}">${esc(p.name)}</button>`).join('')}</div>` : ''}
+    <label>متابعة مطلوبة</label><input id="e_fu" value="${esc(x.followup)}">
+    <label>تاريخ المتابعة / الزيارة الجاية</label><input id="e_next" type="date" value="${esc(x.next_visit_date || '')}">
+    <p class="muted">الوقت والعميل والموقع مش بيتعدلوا. التعديل متاح في نفس اليوم بس.</p>
+    <div class="row" style="margin-top:12px"><button class="btn grow" id="e_save">حفظ</button><button class="btn sec" data-close>إلغاء</button></div>`);
+  document.querySelectorAll('[data-ep]').forEach((b) => b.onclick = () => {
+    const id = b.dataset.ep; chosen.has(id) ? chosen.delete(id) : chosen.add(id); b.classList.toggle('sec', !chosen.has(id));
+  });
+  $('#e_save').onclick = (e) => run(e.target, async () => {
+    const { error } = await sb.from('visits').update({ outcome: val('e_o'), notes: val('e_notes') || null, followup: val('e_fu') || null,
+      next_visit_date: val('e_next') || null, products: [...chosen] }).eq('id', x.id);
+    if (error) throw error; closeModal(); toast('تم التعديل ✔'); go('today');
+  });
+}
 async function visitModal(prefClient) {
   const clients = (await loadClients()).filter(mine);
   const prods = (await loadProducts().catch(() => [])).filter((x) => x.active);
@@ -189,7 +210,7 @@ async function visitModal(prefClient) {
     <label>العميل</label>
     <input id="v_q" placeholder="ابحث بالاسم…" autocomplete="off">
     <select id="v_c" size="5" style="margin-top:6px;height:auto"></select>
-    <label>أو اسم يدوي (من غير تحقق من الموقع)</label><input id="v_n" placeholder="لو مش في القائمة">
+    <label>أو اسم يدوي (لازم الـ GPS يكون مفعّل)</label><input id="v_n" placeholder="لو مش في القائمة">
     <label>نوع العميل (للزيارة اليدوي)</label>
     <select id="v_t">${Object.entries(TYPES).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select>
     <label>وقت الزيارة</label><input id="v_when" type="datetime-local" value="${nowLocal()}" max="${nowLocal()}">
@@ -239,7 +260,7 @@ async function visitModal(prefClient) {
       outcome: val('v_o'), notes: val('v_notes') || null, followup: val('v_fu') || null, next_visit_date: val('v_next') || null
     };
     try { const pos = await getPos(); row.lat = pos.latitude; row.lng = pos.longitude; }
-    catch (er) { if (!manual) throw new Error('location_required'); }
+    catch (er) { throw new Error('location_required'); }
     row.id = newId();
     let error = null;
     if (navigator.onLine) ({ error } = await sb.from('visits').insert(row));
