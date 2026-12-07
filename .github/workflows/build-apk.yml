@@ -41,11 +41,23 @@ jobs:
           sed -i 's#android:allowBackup="true"#android:allowBackup="false"#' $M
       - name: Sync
         run: npx cap sync android
-      - name: Build APK
+      - name: Build APK (release, unsigned)
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
-      - name: Rename APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk E-CRM.apk
+        run: ./gradlew assembleRelease --no-daemon
+      - name: Sign APK
+        env:
+          KS_B64: ${{ secrets.KS_B64 }}
+          KS_PASS: ${{ secrets.KS_PASS }}
+          KS_ALIAS: ${{ secrets.KS_ALIAS }}
+        run: |
+          test -n "$KS_B64" || { echo "Missing KS_B64 secret"; exit 1; }
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/ecrm.jks"
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          BT=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)
+          U=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          "$BT/zipalign" -p -f 4 "$U" "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/ecrm.jks" --ks-alias "$KS_ALIAS" --ks-pass env:KS_PASS --key-pass env:KS_PASS --out E-CRM.apk "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" verify E-CRM.apk
       - uses: actions/upload-artifact@v4
         with:
           name: E-CRM-apk
