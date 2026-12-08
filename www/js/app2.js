@@ -68,6 +68,14 @@ async function loadClients(force) {
 }
 const mine = (c) => c.owner_id === S.me.id;
 
+/* كارت خطة النهاردة (بيتستخدم أونلاين وأوفلاين) */
+function planCardHtml(aplans, cmap, doneToday, d) {
+  const todayPlans = (aplans || []).map((p) => ({ p, day: planDays(p).find((x) => x.date === d) })).filter((x) => x.day && x.day.ids.length);
+  if (!todayPlans.length) return '';
+  return `<div class="card"><h3>خطتي النهاردة</h3>${todayPlans.map(({ p, day }) => `
+      <div style="margin-bottom:8px"><div class="muted">${PERIOD[p.period]}${day.time ? ' • بداية ' + esc(day.time) : ''} • اتزار ${day.ids.filter((id) => doneToday.has(id)).length} من ${day.ids.length}</div>
+      <div class="row wrap" style="margin-top:6px">${day.ids.map((id) => { const c = cmap[id]; return c ? `<button class="btn ${doneToday.has(id) ? 'ok' : 'sec'} sm" data-pv="${id}">${doneToday.has(id) ? '✔ ' : ''}${esc(c.name)}</button>` : ''; }).join('')}</div></div>`).join('')}</div>`;
+}
 /* ---------- اليوم ---------- */
 async function vToday(v) {
   if (isAdminRole()) return vOwnerHome(v);
@@ -75,10 +83,19 @@ async function vToday(v) {
   const queued = qGet().filter((x) => x.visit_date === d);
   const offView = async () => {
     const clist = await loadClients().catch(() => []);
+    let c = null; try { c = JSON.parse(safeGet('ecrm_today_' + S.me.id) || 'null'); } catch (_) { c = null; }
+    if (c && c.d !== d) c = null;
+    const cvisits = c ? c.visits : [], caplans = c ? c.aplans : [];
+    const cmap = Object.fromEntries(clist.map((x) => [x.id, x]));
+    const doneToday = new Set([...cvisits, ...queued].map((x) => x.client_id).filter(Boolean));
     v.innerHTML = `<div class="card"><b>أنت أوفلاين</b><div class="muted">تقدر تسجل زيارات وهتترفع لوحدها لما النت يرجع.</div></div>
-      <div class="row" style="margin-bottom:12px"><div class="grow muted">${queued.length} زيارة محفوظة على الموبايل</div><button class="btn" id="addv">+ زيارة</button></div>
-      <div class="card">${queued.map((x) => `<div class="item"><div class="ic">⏳</div><div class="grow"><b>${esc(x.client_name || '—')}</b><div class="muted">${esc(x.outcome || '')} • في انتظار الرفع</div></div></div>`).join('') || '<div class="empty">لسه مفيش</div>'}</div>`;
-    $('#addv').onclick = () => visitModal(); void clist;
+      <div class="row" style="margin-bottom:12px"><div class="grow muted">${cvisits.length} زيارة اتسجلت + ${queued.length} محفوظة على الموبايل</div><button class="btn" id="addv">+ زيارة</button></div>
+      ${planCardHtml(caplans, cmap, doneToday, d)}
+      <div class="card">${queued.map((x) => `<div class="item"><div class="ic">⏳</div><div class="grow"><b>${esc(x.client_name || '—')}</b><div class="muted">${esc(x.outcome || '')} • في انتظار الرفع</div></div></div>`).join('')
+        + cvisits.map((x) => `<div class="item"><div class="ic">${TICON[x.client_type] || '📍'}</div><div class="grow"><b>${esc(x.client_name || '—')}</b><div class="muted">${esc(x.outcome || '')}</div></div></div>`).join('')
+        || '<div class="empty">لسه مفيش</div>'}</div>`;
+    $('#addv').onclick = () => visitModal();
+    v.querySelectorAll('[data-pv]').forEach((bt) => bt.onclick = () => visitModal(bt.dataset.pv));
   };
   if (!navigator.onLine) return offView();
   let res;
@@ -97,7 +114,7 @@ async function vToday(v) {
   const [{ data: visits }, { data: rep }, { data: aplans }, clist] = res;
   const cmap = Object.fromEntries(clist.map((c) => [c.id, c]));
   const doneToday = new Set(visits.map((x) => x.client_id).filter(Boolean));
-  const todayPlans = (aplans || []).map((p) => ({ p, day: planDays(p).find((x) => x.date === d) })).filter((x) => x.day && x.day.ids.length);
+  safeSet('ecrm_today_' + S.me.id, JSON.stringify({ d, visits, aplans: aplans || [] }));
   const text = rep?.summary || composeReport(d, visits);
   v.innerHTML = `
     ${banner()}
@@ -106,9 +123,7 @@ async function vToday(v) {
       <div class="muted">${visits.length} زيارة اليوم${queued.length ? ' • ⏳ ' + queued.length + ' في انتظار الرفع' : ''}</div></div>
       <button class="btn" id="addv">+ زيارة</button>
     </div>
-    ${todayPlans.length ? `<div class="card"><h3>خطتي النهاردة</h3>${todayPlans.map(({ p, day }) => `
-      <div style="margin-bottom:8px"><div class="muted">${PERIOD[p.period]}${day.time ? ' • بداية ' + esc(day.time) : ''} • اتزار ${day.ids.filter((id) => doneToday.has(id)).length} من ${day.ids.length}</div>
-      <div class="row wrap" style="margin-top:6px">${day.ids.map((id) => { const c = cmap[id]; return c ? `<button class="btn ${doneToday.has(id) ? 'ok' : 'sec'} sm" data-pv="${id}">${doneToday.has(id) ? '✔ ' : ''}${esc(c.name)}</button>` : ''; }).join('')}</div></div>`).join('')}</div>` : ''}
+    ${planCardHtml(aplans, cmap, doneToday, d)}
     ${queued.length ? `<div class="card">${queued.map((x) => `<div class="item"><div class="ic">⏳</div><div class="grow"><b>${esc(x.client_name || '—')}</b><div class="muted">${esc(x.outcome || '')} • محفوظة على الموبايل، هتترفع لما النت يرجع</div></div></div>`).join('')}</div>` : ''}
     <div class="card">
       ${visits.length ? visits.map((x) => `
