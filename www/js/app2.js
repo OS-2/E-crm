@@ -73,20 +73,28 @@ async function vToday(v) {
   if (isAdminRole()) return vOwnerHome(v);
   const d = today();
   const queued = qGet().filter((x) => x.visit_date === d);
-  if (!navigator.onLine) {
+  const offView = async () => {
     const clist = await loadClients().catch(() => []);
     v.innerHTML = `<div class="card"><b>أنت أوفلاين</b><div class="muted">تقدر تسجل زيارات وهتترفع لوحدها لما النت يرجع.</div></div>
       <div class="row" style="margin-bottom:12px"><div class="grow muted">${queued.length} زيارة محفوظة على الموبايل</div><button class="btn" id="addv">+ زيارة</button></div>
       <div class="card">${queued.map((x) => `<div class="item"><div class="ic">⏳</div><div class="grow"><b>${esc(x.client_name || '—')}</b><div class="muted">${esc(x.outcome || '')} • في انتظار الرفع</div></div></div>`).join('') || '<div class="empty">لسه مفيش</div>'}</div>`;
-    $('#addv').onclick = () => visitModal(); void clist; return;
+    $('#addv').onclick = () => visitModal(); void clist;
+  };
+  if (!navigator.onLine) return offView();
+  let res;
+  try {
+    res = await Promise.all([
+      sb.from('visits').select('*').eq('user_id', S.me.id).eq('visit_date', d).order('created_at'),
+      sb.from('daily_reports').select('*').eq('user_id', S.me.id).eq('report_date', d).maybeSingle(),
+      sb.from('visit_plans').select('*').eq('user_id', S.me.id).eq('status', 'approved').lte('date_from', d).gte('date_to', d),
+      loadClients()
+    ]);
+    if (res[0].error) throw res[0].error;
+  } catch (e) {
+    if (isNet(e)) return offView();   // الواي فاي/الداتا شغالة بس مفيش نت فعلي
+    throw e;
   }
-  const [{ data: visits, error }, { data: rep }, { data: aplans }, clist] = await Promise.all([
-    sb.from('visits').select('*').eq('user_id', S.me.id).eq('visit_date', d).order('created_at'),
-    sb.from('daily_reports').select('*').eq('user_id', S.me.id).eq('report_date', d).maybeSingle(),
-    sb.from('visit_plans').select('*').eq('user_id', S.me.id).eq('status', 'approved').lte('date_from', d).gte('date_to', d),
-    loadClients()
-  ]);
-  if (error) throw error;
+  const [{ data: visits }, { data: rep }, { data: aplans }, clist] = res;
   const cmap = Object.fromEntries(clist.map((c) => [c.id, c]));
   const doneToday = new Set(visits.map((x) => x.client_id).filter(Boolean));
   const todayPlans = (aplans || []).map((p) => ({ p, day: planDays(p).find((x) => x.date === d) })).filter((x) => x.day && x.day.ids.length);
